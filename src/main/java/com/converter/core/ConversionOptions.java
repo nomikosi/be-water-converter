@@ -34,13 +34,14 @@ public record ConversionOptions(
       String protoMessage,
       java.util.Map<String, String> protoImports,
       boolean protoBase64,
-      ProtoPayloadText.Encoding protoInputEncoding) {
+      ProtoPayloadText.Encoding protoInputEncoding,
+      String protoFileName) {
 
     public ConversionOptions(CsvConverter.CsvMode csvMode, CsvConverter.CsvFormat csvFormat, boolean useLombok,
           boolean detectDates, boolean inferTypes, boolean sortKeys, String filterPath, String protoSchema,
           String protoMessage, java.util.Map<String, String> protoImports, boolean protoBase64) {
         this(csvMode, csvFormat, useLombok, detectDates, inferTypes, sortKeys, filterPath, protoSchema, protoMessage,
-              protoImports, protoBase64, ProtoPayloadText.Encoding.AUTO);
+              protoImports, protoBase64, ProtoPayloadText.Encoding.AUTO, "");
     }
 
     public static final ConversionOptions DEFAULTS = new ConversionOptions(
@@ -61,6 +62,7 @@ public record ConversionOptions(
      * record built from a settings store without them still compares equal.
      */
     public ConversionOptions {
+        if (protoFileName == null) protoFileName = "";
         if (protoInputEncoding == null) protoInputEncoding = ProtoPayloadText.Encoding.AUTO;
         protoSchema = protoSchema == null ? "" : protoSchema;
         protoMessage = protoMessage == null ? "" : protoMessage;
@@ -82,37 +84,37 @@ public record ConversionOptions(
 
     public ConversionOptions withCsvMode(CsvConverter.CsvMode mode) {
         return new ConversionOptions(mode, csvFormat, useLombok, detectDates, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withCsvFormat(CsvConverter.CsvFormat format) {
         return new ConversionOptions(csvMode, format, useLombok, detectDates, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withLombok(boolean lombok) {
         return new ConversionOptions(csvMode, csvFormat, lombok, detectDates, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withDetectDates(boolean detect) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detect, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withInferTypes(boolean infer) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, infer,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withSortKeys(boolean sort) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
-              sort, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sort, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withFilterPath(String path) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
-              sortKeys, path == null ? "" : path, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding);
+              sortKeys, path == null ? "" : path, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     /**
@@ -126,18 +128,23 @@ public record ConversionOptions(
     /** As {@link #withProtoSchema(String, String)}, with the files the schema imports, by import path. */
     public ConversionOptions withProtoSchema(String schema, String message, java.util.Map<String, String> imports) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
-              sortKeys, filterPath, schema, message, imports, protoBase64, protoInputEncoding);
+              sortKeys, filterPath, schema, message, imports, protoBase64, protoInputEncoding, protoFileName);
     }
 
     /** A Protobuf payload written in base64 rather than hex. */
     public ConversionOptions withProtoBase64(boolean base64) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, base64, protoInputEncoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, base64, protoInputEncoding, protoFileName);
     }
 
     public ConversionOptions withProtoInputEncoding(ProtoPayloadText.Encoding encoding) {
         return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
-              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, encoding);
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, encoding, protoFileName);
+    }
+
+    public ConversionOptions withProtoFileName(String fileName) {
+        return new ConversionOptions(csvMode, csvFormat, useLombok, detectDates, inferTypes,
+              sortKeys, filterPath, protoSchema, protoMessage, protoImports, protoBase64, protoInputEncoding, fileName);
     }
 
     /** True when a payload is decoded with a schema rather than raw. */

@@ -40,12 +40,18 @@
     <code>servers[0].host</code> the first element of a list.</p>
 
 <h3>5. Decode or write a Protobuf payload</h3>
-<p>Choose <b>Protobuf payload</b> under <b>From</b> and paste the binary message as hex
-    (<code>08 96 01</code>) or base64 (<code>CJYB</code>). Without a schema it is decoded by field
+<p>Choose <b>Protobuf payload</b> under <b>From</b> and paste a debugger array
+    (<code>[8, -106, 1]</code>), hex (<code>08 96 01</code>) or base64 (<code>CJYB</code>).
+    You can also open a binary <code>.bin</code> or <code>.pb</code> file.
+    Without a schema it is decoded by field
     number, as <code>protoc --decode_raw</code> does. To decode it by name, click
     <b>Choose .proto…</b> in the options bar and pick the message type under <b>Message</b>. The
     files the schema imports are read from beside it, and the well-known types, such as
     <code>google.protobuf.Timestamp</code>, come with the plugin.</p>
+<p>Check the suggested message type. Choose <b>Java Protobuf builder</b> to create
+    <code>BuildMessage.java</code> and call <code>BuildMessage.build()</code> in a project
+    with your generated Protobuf classes. Choose <b>Java schema POJO</b> for the declared
+    fields, including those absent from the sample.</p>
 <p>To write one, choose <b>Protobuf payload</b> under <b>To</b> instead, with the schema and
     message type, and <b>Write as</b> hex or base64.</p>
 

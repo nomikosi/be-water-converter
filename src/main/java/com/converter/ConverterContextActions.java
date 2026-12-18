@@ -77,6 +77,8 @@ public final class ConverterContextActions {
          */
         String resolve() throws java.io.IOException {
             if (text != null) return text;
+            if (Formats.FMT_PROTO_PAYLOAD.equals(Formats.inputForFileName(file.getName())))
+                return java.util.HexFormat.of().formatHex(file.contentsToByteArray());
             // runReadAction(Computable), not ReadAction.compute(ThrowableComputable):
             // the latter is deprecated as of 2026.2 and the verifier flags it.
             String open = ApplicationManager.getApplication().runReadAction(
@@ -99,6 +101,8 @@ public final class ConverterContextActions {
         VirtualFile file = e.getData(CommonDataKeys.VIRTUAL_FILE);
         String name = file == null ? null : file.getName();
 
+        if (file != null && Formats.FMT_PROTO_PAYLOAD.equals(Formats.inputForFileName(name)))
+            return new Source(null, file, name);
         if (editor != null) {
             String selected = editor.getSelectionModel().getSelectedText();
             if (selected != null && !selected.isBlank()) return new Source(selected, null, name);
@@ -266,7 +270,8 @@ public final class ConverterContextActions {
             // A payload is written against the schema chosen in the tool window,
             // which a file in the Project view does not come with.
             for (String target : Formats.outputNames())
-                if (!Formats.FMT_PROTO_PAYLOAD.equals(target)) add(new ConvertTo(target));
+                if (!Formats.FMT_PROTO_PAYLOAD.equals(target) && !Formats.FMT_BUILDER.equals(target)
+                      && !Formats.FMT_SCHEMA_POJO.equals(target)) add(new ConvertTo(target));
         }
 
         @Override public @NotNull ActionUpdateThread getActionUpdateThread() {

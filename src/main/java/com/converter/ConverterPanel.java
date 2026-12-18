@@ -161,6 +161,10 @@ public class ConverterPanel implements Disposable {
                       if (detectedFormat != null) {
                           setInputTextQuietly(content);
                           inputCombo.setSelectedItem(detectedFormat);
+                          if (FMT_PROTO_PAYLOAD.equals(detectedFormat)) {
+                              options.readPayloadAs(ProtoPayloadText.Encoding.AUTO);
+                              suggestMessage(true);
+                          }
                           if (FMT_CSV.equals(detectedFormat)) note = options.applyDetectedDelimiter(content, fileName);
                       } else {
                           editors.replaceInput(content, true);
@@ -181,7 +185,7 @@ public class ConverterPanel implements Disposable {
         outputCombo.setSelectedItem(FMT_XML);
 
         // Enter in the filter re-runs the conversion; the schema button picks a payload's .proto.
-        options = new OptionsBar(this::doConvert, this::chooseProtoSchema);
+        options = new OptionsBar(this::doConvert, this::chooseProtoSchema, () -> suggestMessage(false));
 
         inputCombo.addActionListener(e -> {
             String fmt = (String) inputCombo.getSelectedItem();
@@ -324,6 +328,10 @@ public class ConverterPanel implements Disposable {
         if (format != null) {
             setInputTextQuietly(text);
             inputCombo.setSelectedItem(format);
+            if (FMT_PROTO_PAYLOAD.equals(format)) {
+                options.readPayloadAs(ProtoPayloadText.Encoding.AUTO);
+                suggestMessage(true);
+            }
             if (FMT_CSV.equals(format)) {
                 String note = options.applyDetectedDelimiter(text, null);
                 if (!note.isEmpty()) setStatus("Loaded CSV input" + note, true);
@@ -484,7 +492,8 @@ public class ConverterPanel implements Disposable {
     private void installPasteDetection() {
         inputArea.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) {
-                if (e.getLength() < PASTE_MIN_CHARS) return;
+                boolean payloadPaste = FMT_PROTO_PAYLOAD.equals(inputCombo.getSelectedItem()) && e.getLength() > 1;
+                if (e.getLength() < PASTE_MIN_CHARS && !payloadPaste) return;
                 // The document is locked during the event; defer the read.
                 SwingUtilities.invokeLater(() -> {
                     if (disposed || !editors.shouldAutoDetect()) return;
@@ -498,12 +507,14 @@ public class ConverterPanel implements Disposable {
                     String text = inputArea.getText();
                     String head = text.length() > DETECT_SAMPLE_CHARS
                           ? text.substring(0, DETECT_SAMPLE_CHARS) : text;
+                    // A debugger byte array looks like JSON or CSV. Respect the selected payload mode.
+                    if (FMT_PROTO_PAYLOAD.equals(inputCombo.getSelectedItem())
+                          && ProtoPayloadText.readsAsPayload(head)) {
+                        suggestMessage(true);
+                        return;
+                    }
                     String detected = FormatDetector.detectFormat(head);
                     if (detected == null) return;
-                    // Bytes pasted for a payload stay one: a C array of hex
-                    // bytes, a line of them at a time, reads as CSV.
-                    if (FMT_PROTO_PAYLOAD.equals(inputCombo.getSelectedItem())
-                          && ProtoPayloadText.readsAsPayload(head)) return;
                     // The delimiter is part of what "CSV" means for a paste, so
                     // it is set even when the format itself is already right.
                     String note = FMT_CSV.equals(detected) ? options.applyDetectedDelimiter(head, null) : "";
@@ -732,6 +743,8 @@ public class ConverterPanel implements Disposable {
                 // Cancel may have been pressed while this task was still queued,
                 // in which case there was no thread to interrupt.
                 run.checkCancelled();
+                if (FMT_BUILDER.equals(outFmt) || FMT_SCHEMA_POJO.equals(outFmt))
+                    return pipeline.protoJava(rawInput, inFmt, outFmt, opts);
                 String asJson = pipeline.normalizeToJson(rawInput, inFmt, opts);
                 run.checkCancelled();
 
@@ -1028,6 +1041,34 @@ public class ConverterPanel implements Disposable {
                   : "; not found beside it, so decoded raw: " + String.join(", ", schema.missing());
             setStatus(String.format(java.util.Locale.ROOT, "Schema %s: %d message types%s%s",
                   schema.name(), schema.messages().size(), imported, missing), schema.missing().isEmpty());
+            if (schema.messages().size() > 1 && schema.missing().isEmpty()) suggestMessage(true);
+        });
+    }
+
+    private void suggestMessage(boolean automatic) {
+        if (!FMT_PROTO_PAYLOAD.equals(inputCombo.getSelectedItem())) return;
+        ConversionOptions snapshot = options.currentOptions();
+        String input = inputArea.getText();
+        if (automatic && (snapshot.protoMessage().isEmpty() || input.length() > 4_000_000)) return;
+        if (snapshot.protoSchema().isBlank() || input.isBlank()) {
+            if (!automatic) setStatusWarn("Choose a schema and enter a payload first");
+            return;
+        }
+        long revision = editors.revision();
+        tasks.submit(() -> new ProtoPayloadDecoder(new ProtoConverter()).suggest(input, snapshot), (matches, error) -> {
+            if (disposed || revision != editors.revision() || !snapshot.equals(options.currentOptions())
+                  || run.isRunning()) return;
+            if (error != null) {
+                if (!automatic) showError(ConverterNotifications.describe(error));
+            } else if (matches.size() == 1) {
+                options.selectMessage(matches.getFirst());
+                setStatus("Suggested " + matches.getFirst() + " based on the payload. Check Message before converting.", true);
+            } else if (matches.isEmpty()) {
+                setStatusWarn("No matching fields found. Check the payload encoding and message type.");
+            } else {
+                setStatusWarn("Several messages fit. Choose under Message: "
+                      + String.join(", ", matches.subList(0, Math.min(5, matches.size()))));
+            }
         });
     }
 

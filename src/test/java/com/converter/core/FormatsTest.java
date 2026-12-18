@@ -56,6 +56,11 @@ class FormatsTest {
         ConversionOptions withSchema = ConversionOptions.DEFAULTS.withProtoSchema(
               "syntax = \"proto3\";\nmessage P { string name = 1; int32 age = 2; }", "P");
         for (String target : Formats.outputNames()) {
+            if (target.equals(Formats.FMT_BUILDER) || target.equals(Formats.FMT_SCHEMA_POJO)) {
+                assertThat(pipeline.protoJava("1024", Formats.FMT_PROTO_PAYLOAD, target,
+                      withSchema.withProtoFileName("sample.proto"))).contains("class ");
+                continue;
+            }
             assertThat(pipeline.renderFromJson("{\"name\":\"Ada\",\"age\":36}", target,
                   target.equals(Formats.FMT_PROTO_PAYLOAD) ? withSchema : ConversionOptions.DEFAULTS))
                   .as(target).isNotBlank();
@@ -64,12 +69,17 @@ class FormatsTest {
         }
         for (String input : Formats.inputNames()) {
             // Every output but the input itself, when the input is one.
-            assertThat(Formats.outputsFor(input)).doesNotContain(input)
-                  .hasSize(Formats.outputNames().length - (Formats.isOutput(input) ? 1 : 0));
+            var targets = java.util.List.of(Formats.outputsFor(input));
+            assertThat(targets).doesNotContain(input);
+            assertThat(targets.contains(Formats.FMT_BUILDER)).isEqualTo(input.equals(Formats.FMT_PROTO_PAYLOAD));
+            assertThat(targets.contains(Formats.FMT_SCHEMA_POJO)).isEqualTo(input.equals(Formats.FMT_PROTO)
+                  || input.equals(Formats.FMT_PROTO_PAYLOAD));
+            assertThat(targets).hasSize(Formats.outputNames().length - 1
+                  - (input.equals(Formats.FMT_PROTO_PAYLOAD) ? 0 : input.equals(Formats.FMT_PROTO) ? 1 : 2));
         }
     }
 
-    @Test void aProtobufPayloadIsReadAndWrittenButNeverAFile() {
+    @Test void binaryFilesAreReadAsPayloadsButTheOutputIsText() {
         String payload = Formats.FMT_PROTO_PAYLOAD;
         assertThat(Formats.isInput(payload)).isTrue();
         assertThat(Formats.isOutput(payload)).isTrue();
@@ -79,7 +89,8 @@ class FormatsTest {
         // Pasted as text, never opened as a file: no extension leads to it.
         assertThat(Formats.named(payload).extensions()).isEmpty();
         assertThat(Formats.named(payload).extension()).isEqualTo("txt");
-        assertThat(Formats.inputForFileName("message.bin")).isNull();
+        assertThat(Formats.inputForFileName("message.bin")).isEqualTo(payload);
+        assertThat(Formats.inputForFileName("message.PB")).isEqualTo(payload);
         assertThat(Formats.inputForFileName("payload.txt")).isNull();
     }
 

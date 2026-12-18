@@ -321,6 +321,44 @@ public class ProtoConverter {
     private record SchemaFile(ProtoSchema schema, List<String> imports,
                               Map<ProtoSchema.Field, Boolean> implicitIfEnum) {}
 
+    /** protoc's Java package and enclosing class for the declarations in one source file. */
+    Map<String, String> javaTypes(String source, String fileName) {
+        var parsed = parse(source, false);
+        String top = stripBlocks(parsed.clean(), "message", "enum", "service");
+        String pkg = parsed.packageName();
+        String outer = null;
+        Matcher options = Pattern.compile("\\boption\\s+(java_package|java_outer_classname)\\s*=").matcher(top);
+        while (options.find()) {
+            String value = ProtoStringLiteral.readStatement(source, options.end());
+            if (options.group(1).equals("java_package")) pkg = value;
+            else outer = value;
+        }
+        boolean multiple = Pattern.compile("\\boption\\s+java_multiple_files\\s*=\\s*true\\s*;").matcher(top).find();
+        if (!multiple && outer == null && !fileName.isBlank()) {
+            String base = fileName.substring(fileName.lastIndexOf('/') + 1).replaceFirst("\\.proto$", "");
+            outer = ProtoJavaGenerator.camel(base);
+            String candidate = outer;
+            if (parsed.topMessages().stream().anyMatch(m -> m.name.equals(candidate))
+                  || parsed.fileScope().enums.containsKey(candidate)
+                  || findNamedBlocks(parsed.clean(), "service").stream().anyMatch(s -> s.name.equals(candidate)))
+                outer += "OuterClass";
+        }
+        if (!multiple && outer == null)
+            throw new IllegalArgumentException("Choose the original .proto file so its Java outer class can be determined.");
+        String prefix = (pkg.isEmpty() ? "" : pkg + ".") + (multiple ? "" : outer + ".");
+        Map<String, String> result = new LinkedHashMap<>();
+        var model = readSchemaFile(source, parsed).schema();
+        for (var names : List.of(model.messages().keySet(), model.enums().keySet())) {
+            for (String name : names) {
+                String type = prefix + name.substring(parsed.packageName().isEmpty() ? 0 : parsed.packageName().length() + 1);
+                if (!type.matches("[a-zA-Z_$][a-zA-Z0-9_$]*(?:\\.[a-zA-Z_$][a-zA-Z0-9_$]*)*"))
+                    throw new IllegalArgumentException("Invalid Java type name for " + name);
+                result.put(name, type);
+            }
+        }
+        return result;
+    }
+
     private static final Pattern IMPORT_KEYWORD = Pattern.compile("\\bimport\\b");
     private static final Pattern IMPORT_MODIFIER = Pattern.compile("\\s*(?:public|weak)\\b");
 
@@ -341,7 +379,10 @@ public class ProtoConverter {
     }
 
     private SchemaFile readSchemaFile(String protoSchema, boolean requireMessages) {
-        Parsed parsed = parse(protoSchema, requireMessages);
+        return readSchemaFile(protoSchema, parse(protoSchema, requireMessages));
+    }
+
+    private SchemaFile readSchemaFile(String protoSchema, Parsed parsed) {
         List<String> imports = imports(protoSchema, parsed);
         Map<ProtoSchema.Field, Boolean> implicitIfEnum = new java.util.IdentityHashMap<>();
         String prefix = parsed.packageName().isEmpty() ? "" : parsed.packageName() + ".";

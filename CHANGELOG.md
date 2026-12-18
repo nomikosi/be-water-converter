@@ -4,6 +4,22 @@ What changed in each release of Be Water Converter, newest first. The change not
 JetBrains Marketplace and in the IDE's plugin manager are built from this file, so the build
 fails until the version in `build.gradle` has a section here.
 
+## [1.8.0]
+
+- **Java Protobuf builder** — Recreate a populated Java object from a Protobuf payload.
+  Choose your `.proto` file and message type, then generate `BuildMessage.java`.
+  Call `BuildMessage.build()` in a project with your generated Protobuf classes.
+  The builder uses the original bytes when needed to preserve unknown fields.
+- **Java schema POJO** — Generate standalone Java classes from a schema, including
+  fields absent from a sample, nested messages, enums, maps and recursive types.
+- **Byte arrays and binary files** — Paste signed or unsigned decimal bytes straight
+  from the debugger, including Java `byte[]` initializers, or open a raw `.bin` or
+  `.pb` file. Choose **Read as → Decimal** for lists that also look like hex.
+- **Message suggestions** — The converter checks field numbers and wire types against
+  the schema. Review the suggested message or choose among the matches when several fit.
+- **gRPC payloads** — Decode uncompressed or gzip-compressed frames. Convert a stream
+  to a JSON array or use a single frame to generate a Java builder.
+
 ## [1.7.1]
 
 - **Protobuf payloads** — Choose **Read as → Base64** when a Base64 payload looks like

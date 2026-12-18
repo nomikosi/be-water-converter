@@ -46,9 +46,11 @@
                 supported input</li>
             <li><b>JSON to JSON Schema</b> (draft 2020-12) from any supported input</li>
             <li><b>Protobuf schema to JSON</b>, and JSON to a <code>.proto</code> schema</li>
-            <li><b>Decode Protobuf payloads</b>: paste a binary message as hex or base64 and read it as
-                JSON, by field number as <code>protoc --decode_raw</code> does, or by name against its
-                <code>.proto</code> file and the files it imports</li>
+            <li><b>Decode Protobuf payloads</b> from Java byte arrays, hex, base64, binary
+                <code>.bin</code> or <code>.pb</code> files and gRPC frames. Choose a schema
+                for message suggestions and named fields, or read raw field numbers.</li>
+            <li><b>Protobuf to Java</b> generates builder code that recreates a populated message
+                using your generated classes, or a standalone POJO from the schema.</li>
             <li><b>Encode Protobuf payloads</b>: write JSON, YAML or any input as a binary message of
                 a schema's type, in hex or base64</li>
         </ul>

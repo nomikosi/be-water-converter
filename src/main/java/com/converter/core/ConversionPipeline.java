@@ -118,6 +118,22 @@ public class ConversionPipeline {
         return LenientJson.PRETTY.writeValueAsString(JsonTrees.sorted(tree, true));
     }
 
+    /** These outputs need declarations or the original wire bytes, which a JSON pivot loses. */
+    public String protoJava(String input, String inputFormat, String target, ConversionOptions opts) throws Exception {
+        if (Formats.FMT_SCHEMA_POJO.equals(target)) {
+            if (FMT_PROTO.equals(inputFormat)) {
+                var schema = proto.readSchema(input);
+                return ProtoJavaGenerator.pojo(schema, schema.messageNames().getFirst());
+            }
+            if (!opts.hasProtoMessage()) throw new IllegalArgumentException("Choose a .proto file and message type.");
+            return ProtoJavaGenerator.pojo(proto.readSchema(opts.protoSchema(), opts.protoImports()), opts.protoMessage());
+        }
+        if (!Formats.FMT_BUILDER.equals(target) || !FMT_PROTO_PAYLOAD.equals(inputFormat))
+            throw new IllegalArgumentException("Java Protobuf builder requires a Protobuf payload.");
+        if (opts.hasFilter()) throw new IllegalArgumentException("Clear the subtree filter to build a complete message.");
+        return new ProtoJavaGenerator(proto, opts).builder(input);
+    }
+
     /** JSON pivot -> desired output format. */
     public String renderFromJson(String asJson, String outFmt, ConversionOptions opts)
           throws Exception {

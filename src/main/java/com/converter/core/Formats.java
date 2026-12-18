@@ -33,6 +33,8 @@ public final class Formats {
     public static final String FMT_TOML = "TOML";
     public static final String FMT_PROTO = "Protobuf";
     public static final String FMT_PROPERTIES = "Properties";
+    public static final String FMT_BUILDER = "Java Protobuf builder";
+    public static final String FMT_SCHEMA_POJO = "Java schema POJO";
     public static final String FMT_JAVA = "Java POJO";
     public static final String FMT_KOTLIN = "Kotlin";
     public static final String FMT_SCHEMA = "JSON Schema";
@@ -64,8 +66,10 @@ public final class Formats {
           new Format(FMT_TOML, List.of("toml"), true, true, null, false),
           new Format(FMT_PROTO, List.of("proto"), true, true, null, false),
           new Format(FMT_PROPERTIES, List.of("properties"), true, true, null, false),
-          // Pasted as text; a payload has no file extension of its own.
+          // Input files .bin and .pb are binary. A rendered payload is saved as text.
           new Format(FMT_PROTO_PAYLOAD, List.of(), true, true, null, false),
+          new Format(FMT_BUILDER, List.of("java"), false, true, "BuildMessage", true),
+          new Format(FMT_SCHEMA_POJO, List.of("java"), false, true, "Root", true),
           new Format(FMT_JAVA, List.of("java"), false, true,
                 JavaPojoGenerator.ROOT_CLASS_NAME, true),
           new Format(FMT_KOTLIN, List.of("kt"), false, true,
@@ -98,6 +102,7 @@ public final class Formats {
         int dot = fileName.lastIndexOf('.');
         if (dot < 0) return null;
         String extension = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (extension.equals("bin") || extension.equals("pb")) return FMT_PROTO_PAYLOAD;
         return ALL.stream().filter(f -> f.input() && f.extensions().contains(extension))
               .map(Format::name).findFirst().orElse(null);
     }
@@ -113,6 +118,8 @@ public final class Formats {
     public static String[] outputsFor(String input) {
         if (!isInput(input)) return new String[0];
         return ALL.stream().filter(Format::output).map(Format::name)
+              .filter(name -> !name.equals(FMT_BUILDER) || input.equals(FMT_PROTO_PAYLOAD))
+              .filter(name -> !name.equals(FMT_SCHEMA_POJO) || input.equals(FMT_PROTO_PAYLOAD) || input.equals(FMT_PROTO))
               .filter(name -> !name.equals(input)).toArray(String[]::new);
     }
 }

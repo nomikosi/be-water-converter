@@ -38,7 +38,7 @@ public class JavaPojoGenerator {
     /** Name of the generated root class; the only public type in the output. */
     public static final String ROOT_CLASS_NAME = "Root";
 
-    private static final Set<String> JAVA_KEYWORDS = Set.of(
+    static final Set<String> JAVA_KEYWORDS = Set.of(
           "abstract", "assert", "boolean", "break", "byte", "case", "catch",
           "char", "class", "const", "continue", "default", "do", "double",
           "else", "enum", "extends", "final", "finally", "float", "for",

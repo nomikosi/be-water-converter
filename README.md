@@ -53,7 +53,7 @@ helps other people decide to try it.
 
 | Input | Supported outputs |
 |---|---|
-| JSON, XML, YAML, CSV, TOML, Protobuf, Properties | Each other, and every code output |
+| JSON, XML, YAML, CSV, TOML, Protobuf, Properties | Each other and the general code outputs below |
 | Protobuf payload | Every format above, and every code output |
 
 A Protobuf payload is written from any of them too, against the schema chosen for it.
@@ -61,6 +61,8 @@ A Protobuf payload is written from any of them too, against the schema chosen fo
 | Code output | What it generates |
 |---|---|
 | Java POJO | Classes with Jackson annotations, optionally Lombok |
+| Java Protobuf builder | A populated message using your generated classes (Protobuf payload input only) |
+| Java schema POJO | Standalone classes from declarations (Protobuf or Protobuf payload input) |
 | Kotlin | `data class` declarations for Jackson's Kotlin module |
 | TypeScript | `export interface` declarations |
 | Dart | Classes with `fromJson` and `toJson`, no build step |
@@ -70,7 +72,7 @@ A Protobuf payload is written from any of them too, against the schema chosen fo
 | JSON Schema | A draft 2020-12 schema |
 
 The code outputs are output-only: none is accepted as an input format, so **Swap** refuses to
-move them to the input side. `Protobuf payload`, a binary Protobuf message as hex or base64,
+move them to the input side. `Protobuf payload`, a binary Protobuf message displayed as text,
 is read and written, so it swaps like the other formats; the context menu does not offer it
 as an output, since only the tool window holds the schema one is written against.
 
@@ -593,6 +595,37 @@ is not installed is skipped; CI has all but Dart.
 
 ### Protobuf payloads
 
+**Recreate a Java object from the debugger**
+
+1. Select **Protobuf payload** and paste `[8, -106, 1, 18, 2, 104, 105]`, a Java
+   `byte[]` initializer, or unsigned values such as `[8, 150, 1, 18, 2, 104, 105]`.
+   You can also open or drop a raw `.pb` or `.bin` file. The editor displays its bytes as hex.
+2. Click **Choose .proto…** and check **Message**. The converter compares field numbers
+   and wire types with the declarations. A unique best match can still be wrong because the
+   wire format carries no message name. **Suggest message** repeats the check. Ties leave
+   the selection unchanged.
+3. Choose **Java Protobuf builder** and click **Convert**. Save the result as
+   `BuildMessage.java` alongside your project's generated Java classes and Protobuf runtime.
+   Call `BuildMessage.build()` to get the populated object. For example, for
+   `message Event { int32 id = 1; string name = 2; }` the example above sets
+   `id` to `150` and `name` to `"hi"`. The converter emits setters where possible.
+   For unknown fields, special JSON mappings and large messages, it uses
+   `mergeFrom` with the original bytes to preserve the data.
+
+**Java schema POJO** generates a standalone `Root.java` with nested types, maps, enums,
+lists and recursive references. It includes fields missing from the payload. With **Protobuf**
+input it uses the first declared message. To choose another message or resolve imports, use
+**Protobuf payload** and choose the schema and message. The payload can be empty for this
+output. The generated POJO records oneof and required fields in comments and does not
+enforce their constraints.
+
+**Read as → Decimal** forces decimal interpretation for ambiguous lists such as `10,20`
+(Auto retains the two-digit hex convention). Decimal values must be between −128 and 255.
+The decoder recognizes gRPC envelopes with a five-byte header, including gzip compression.
+Multiple frames decode to a JSON array. Suggestions use the first frame and a Java builder
+requires a single frame. A stream may contain up to 10,000 frames and up to 16 MiB of
+decompressed gzip data. Supply the gRPC message bytes without HTTP/2 headers.
+
 **Protobuf payload** reads a binary Protobuf message pasted as text: hex, however it is
 spaced, prefixed or separated (`08 96 01`, `089601`, `0x08 0x96 0x01`, `\x08\x96\x01`,
 `08:96:01`, or a C array of `0x08,` bytes), or base64, standard or URL-safe, padded or not.
@@ -829,8 +862,9 @@ integration built on it.
 | `PropertiesConverter` | Java properties ↔ JSON: a port of `java.util.Properties`' line reader, Spring Boot key nesting, `Properties.store` escaping, and the line-by-line Format. |
 | `ProtoConverter` | Protobuf schema ↔ JSON structural conversion with scoped type resolution and identifier sanitization, and the schema payloads are decoded against. |
 | `ProtoSchema` | A schema as payloads are decoded against it: each message's fields by number, their resolved types, oneofs and presence, and each enum's names. |
-| `ProtoPayloadText` | A pasted payload's bytes, from hex in its common spellings or from base64. |
-| `ProtoPayloadDecoder` | The Protobuf wire format to JSON: raw, as `protoc --decode_raw` reads it, or against a schema, as protobuf's JSON printer writes it. |
+| `ProtoPayloadText` | Reads hex, Base64 and signed or unsigned decimal byte arrays. |
+| `ProtoPayloadDecoder` | Decodes raw and schema-based payloads, unpacks gRPC frames and suggests matching message types. |
+| `ProtoJavaGenerator` | Builds populated Protobuf messages in Java source and generates standalone POJOs from declared types. |
 | `ProtoStringLiteral` | Protobuf string literals as `protoc` reads them, escapes included. |
 | `JavaPojoGenerator` | Java class generation from structured JSON, with date detection. |
 | `KotlinDataClassGenerator` | Kotlin data class generation from structured JSON. |
@@ -893,6 +927,11 @@ refuses three things protobuf-java reads, as upb, protobuf's C parser, does: a t
 length with bits set past the 32nd, which protobuf-java drops, and a varint whose tenth byte
 says another follows. The IDE bundles an older protobuf-java of its own, so these tests run
 in `unitTest`, with the version they check against first on the classpath.
+
+The Java builder round-trip test uses Gradle's test-only download of `protoc` 4.36.2.
+It compiles a Java producer, converts its serialized message from a signed byte array,
+compiles the generated builder and checks the resulting object for equality with the
+original, including a separate case with an unknown field.
 
 ### Building a distribution
 

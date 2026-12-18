@@ -39,7 +39,7 @@ public final class ProtoPayloadText {
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/\\-_]+={0,2}");
 
     public enum Encoding {
-        AUTO("Auto"), HEX("Hex"), BASE64("Base64");
+        AUTO("Auto"), HEX("Hex"), BASE64("Base64"), DECIMAL("Decimal");
 
         private final String label;
         Encoding(String label) { this.label = label; }
@@ -50,7 +50,51 @@ public final class ProtoPayloadText {
         return bytes(text, Encoding.AUTO);
     }
 
+    private static final Pattern JAVA_ARRAY = Pattern.compile(
+          "(?s)^(?:(?:final\\s+)?byte\\s*\\[\\s*]\\s+\\w+\\s*=\\s*)?(?:new\\s+byte\\s*\\[\\s*]\\s*)?\\{");
+    private static final Pattern DECIMAL_LIST = Pattern.compile("[\\d,\\s+-]+");
+    private static final Pattern TWO_DIGIT_HEX = Pattern.compile("\\s*\\d\\d\\s*(?:,\\s*\\d\\d\\s*)*+,?");
+
+    private static final Pattern DECIMAL_TOKEN = Pattern.compile(
+          "(?:\\(\\s*byte\\s*\\)\\s*)?([+-]?\\d+)(?:\\s*,\\s*|\\s+|$)");
+
+    private static boolean decimal(String text) {
+        if (text.startsWith("[") || JAVA_ARRAY.matcher(text).lookingAt())
+            return text.indexOf(':') < 0 && text.indexOf('"') < 0 && text.matches("(?s).*?[\\[{]\\s*(?:[-+\\d(].*|[}\\]];?)");
+        // Keep 08,96,01 and 08-96-01 as debugger hex. Explicit Decimal resolves ambiguity.
+        return text.contains(",") && DECIMAL_LIST.matcher(text).matches()
+              && !TWO_DIGIT_HEX.matcher(text).matches();
+    }
+
+    private static byte[] decimalBytes(String text) {
+        var prefix = JAVA_ARRAY.matcher(text);
+        if (text.startsWith("[") || prefix.lookingAt()) {
+            boolean bracket = text.startsWith("[");
+            if (!bracket && text.endsWith(";")) text = text.substring(0, text.length() - 1).stripTrailing();
+            if (!text.endsWith(bracket ? "]" : "}"))
+                throw new IllegalArgumentException("Unclosed decimal byte array.");
+            text = text.substring(bracket ? 1 : prefix.end(), text.length() - 1).strip();
+            if (text.isEmpty()) return new byte[0];
+        }
+        var result = new java.io.ByteArrayOutputStream();
+        var token = DECIMAL_TOKEN.matcher(text);
+        for (int i = 0; i < text.length(); i = token.end()) {
+            if (!token.region(i, text.length()).lookingAt())
+                throw new IllegalArgumentException("Expected a decimal byte at position " + (i + 1) + ".");
+            try {
+                int value = Integer.parseInt(token.group(1));
+                if (value < -128 || value > 255) throw new NumberFormatException();
+                result.write(value);
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Byte " + (result.size() + 1) + " is outside -128 to 255.");
+            }
+        }
+        return result.toByteArray();
+    }
+
     public static byte[] bytes(String text, Encoding encoding) {
+        if (text != null && !text.isBlank() && (encoding == Encoding.DECIMAL
+              || encoding == Encoding.AUTO && decimal(text.strip()))) return decimalBytes(text.strip());
         String compact = WHITESPACE.matcher(text == null ? "" : text).replaceAll("");
         if (compact.isEmpty())
             throw new IllegalArgumentException("The payload is empty. Paste it as hex, such as 08 96 01, "
@@ -67,7 +111,7 @@ public final class ProtoPayloadText {
         byte[] decoded = base64(compact);
         if (decoded != null) return decoded;
         if (encoding == Encoding.BASE64) throw new IllegalArgumentException("The payload is not valid base64.");
-        throw new IllegalArgumentException("The payload is neither hex nor base64. Paste the bytes as hex, "
+        throw new IllegalArgumentException("The payload is neither hex nor base64. Paste a decimal array, hex "
               + "such as 08 96 01 or 0x08 0x96 0x01, or as base64, such as CJYB.");
     }
 
@@ -79,6 +123,7 @@ public final class ProtoPayloadText {
     public static boolean readsAsPayload(String text) {
         String compact = WHITESPACE.matcher(text == null ? "" : text).replaceAll("");
         if (compact.isEmpty()) return false;
+        if (decimal(text.strip())) return true;
         String digits = HEX_SEPARATOR.matcher(HEX_PREFIX.matcher(compact).replaceAll("")).replaceAll("");
         if (!digits.isEmpty() && HEX_DIGITS.matcher(digits).matches()) return true;
         if (!BASE64.matcher(compact).matches()) return false;

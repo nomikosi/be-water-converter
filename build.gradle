@@ -11,7 +11,7 @@ plugins {
 }
 
 group = 'com.converter'
-version = '1.7.1'
+version = '1.8.0'
 
 // Declared before anything else in the script: the IntelliJ Platform plugin
 // reads the toolchain while it configures tasks, and a value once read can
@@ -39,6 +39,7 @@ configurations {
     // on the test classpaths and would shadow the 4.x the payload tests check
     // the decoder against. These two jars go ahead of it: see compileTestJava.
     protobufOracle { transitive = false }
+    protocCompiler { transitive = false }
     // The TypeScript compiler, as the npm package packed in a jar: the tests
     // type-check the generated interfaces with it under node, without npm.
     typescriptCompiler { transitive = false }
@@ -88,6 +89,10 @@ dependencies {
     testImplementation 'com.google.protobuf:protobuf-java-util:4.36.2'
     protobufOracle 'com.google.protobuf:protobuf-java:4.36.2'
     protobufOracle 'com.google.protobuf:protobuf-java-util:4.36.2'
+    def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def platform = osName.startsWith('windows') ? 'windows' : osName.contains('mac') ? 'osx' : 'linux'
+    def arch = System.getProperty('os.arch') in ['aarch64', 'arm64'] && platform != 'windows' ? 'aarch_64' : 'x86_64'
+    protocCompiler "com.google.protobuf:protoc:4.36.2:${platform}-${arch}@exe"
     // JUnit 4 is required at runtime by the IntelliJ platform test executor,
     // even though every test is a JUnit Jupiter test.
     testRuntimeOnly 'junit:junit:4.13.2'
@@ -108,6 +113,7 @@ test {
     exclude 'com/converter/core/ProtoPayloadDecoderTest*'
     exclude 'com/converter/core/ProtoPayloadCrossCheckTest*'
     exclude 'com/converter/core/ProtoWellKnownTypesTest*'
+    exclude 'com/converter/core/ProtoJavaRoundTripTest*'
     // No coverage agent on the IntelliJ-platform test JVM; coverage comes
     // from the plain-JVM unitTest task instead.
     jacoco { enabled = false }
@@ -185,6 +191,8 @@ tasks.register('unitTest', Test) {
     useJUnitPlatform()
     jvmArgs '-Dfile.encoding=UTF-8'
     include 'com/converter/**/*Test.class'
+    systemProperty 'bewater.protoc', configurations.protocCompiler.singleFile.absolutePath
+    systemProperty 'bewater.protobuf', configurations.protobufOracle.asPath
     // Exclude before JUnit discovery: tags are evaluated only after loading
     // classes, and these tests require the platform-aware test class loader.
     // The descriptor test loads the plugin's classes, which extend platform types.

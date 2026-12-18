@@ -68,6 +68,7 @@ final class OptionsBar {
     private final JComboBox<Encoding> payloadInputCombo;
     private final JPanel payloadInputOptions;
     /** The .proto text a payload is decoded against; empty until one is chosen. */
+    private String protoFileName = "";
     private String protoSchema = "";
     /** The files the schema imports, by import path, read when it was chosen. */
     private java.util.Map<String, String> protoImports = java.util.Map.of();
@@ -86,7 +87,7 @@ final class OptionsBar {
      * @param onFilterEnter  what Enter in the filter box does: re-run the conversion
      * @param onChooseSchema what the schema button does: let the user pick a .proto file
      */
-    OptionsBar(Runnable onFilterEnter, Runnable onChooseSchema) {
+    OptionsBar(Runnable onFilterEnter, Runnable onChooseSchema, Runnable onSuggest) {
         csvModeCombo = ConverterWidgets.combo(CsvConverter.CsvMode.values());
         csvModeCombo.setToolTipText("How arrays of objects are expanded into CSV rows");
         csvModeCombo.getAccessibleContext().setAccessibleName("CSV mode");
@@ -158,9 +159,12 @@ final class OptionsBar {
         messageCombo.getAccessibleContext().setAccessibleName("Payload message type");
         payloadOptions = group("Schema:", schemaLabel, chooseSchema, ConverterWidgets.toolbarLabel("Message:"), messageCombo);
         payloadInputCombo = ConverterWidgets.combo(Encoding.values());
-        payloadInputCombo.setToolTipText("Auto treats hex digits as hex. Select Base64 for ambiguous payloads.");
+        payloadInputCombo.setToolTipText("Auto reads hex, Base64 or decimal arrays. Choose Decimal for ambiguous byte lists.");
         payloadInputCombo.getAccessibleContext().setAccessibleName("Payload input encoding");
-        payloadInputOptions = group("Read as:", payloadInputCombo);
+        var suggest = ConverterWidgets.button("Suggest message", UTIL_BG, UTIL_HOVER, true);
+        suggest.setToolTipText("Check the first message against the chosen schema");
+        suggest.addActionListener(e -> onSuggest.run());
+        payloadInputOptions = group("Read as:", payloadInputCombo, suggest);
         payloadEncodingCombo = ConverterWidgets.combo(new String[]{"hex", "base64"});
         payloadEncodingCombo.setToolTipText("How the payload is written: as hex, or in base64");
         payloadEncodingCombo.getAccessibleContext().setAccessibleName("Payload encoding");
@@ -301,7 +305,11 @@ final class OptionsBar {
               protoSchema,
               selectedMessage(),
               protoImports,
-              base64(), (Encoding) payloadInputCombo.getSelectedItem());
+              base64(), (Encoding) payloadInputCombo.getSelectedItem(), protoFileName);
+    }
+
+    void selectMessage(String name) {
+        messageCombo.setSelectedItem(name);
     }
 
     void readPayloadAs(Encoding encoding) {
@@ -330,6 +338,7 @@ final class OptionsBar {
     /** As {@link #useProtoSchema(String, String, java.util.List)}, with the files the schema imports. */
     void useProtoSchema(String fileName, String text, java.util.List<String> messages,
           java.util.Map<String, String> imports) {
+        protoFileName = fileName;
         protoSchema = text;
         protoImports = imports;
         schemaLabel.setText(fileName);
@@ -373,6 +382,7 @@ final class OptionsBar {
             readPayloadAs(options.protoInputEncoding());
             filterField.setText(options.filterPath());
             restoreProtoSchema(options.protoSchema(), options.protoMessage(), options.protoImports());
+            protoFileName = options.protoFileName();
             // setSelected fires no ActionListener either: remember the restored
             // choices explicitly, so context-menu conversions and the next IDE
             // session agree.

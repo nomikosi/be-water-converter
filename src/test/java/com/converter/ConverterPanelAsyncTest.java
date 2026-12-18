@@ -172,6 +172,33 @@ class ConverterPanelAsyncTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"data.bin", "data.PB"})
+    void binaryFilesPreserveBytesAndSuggestTheMessageBeforeBuilding(String filename) throws Exception {
+        Path file = Files.write(dir.resolve(filename), new byte[]{8, -106, 1, 18, 2, 104, 105});
+        onEdt(() -> {
+            String schema = "message Wrong { string id = 1; } message Event { int32 id = 1; string name = 2; }";
+            field(panel, "options", OptionsBar.class).useProtoSchema("events.proto", schema,
+                  java.util.List.of("Wrong", "Event"));
+            fileOps().loadFile(file.toFile());
+        });
+        tasks.completeNext();
+        tasks.completeNext();
+        onEdt(() -> {
+            assertThat(input().getText()).isEqualTo("08960112026869");
+            assertThat(field(panel, "inputCombo", JComboBox.class).getSelectedItem()).isEqualTo(Formats.FMT_PROTO_PAYLOAD);
+            var options = field(panel, "options", OptionsBar.class);
+            assertThat(options.currentOptions().protoMessage()).isEqualTo("Event");
+            field(panel, "outputCombo", JComboBox.class).setSelectedItem(Formats.FMT_BUILDER);
+            panel.convert();
+        });
+        tasks.completeNext();
+        onEdt(() -> {
+            assertThat(output().getText()).contains("Events.Event.newBuilder()", ".setId(150)", ".setName(\"hi\")");
+            assertThat(history().entries().getFirst().options().protoFileName()).isEqualTo("events.proto");
+        });
+    }
+
     @Test void newestFileWinsWhenReadsFinishOutOfOrder() throws Exception {
         Path first = writeFile("first.json", "{\"first\":1}");
         Path second = writeFile("second.json", "{\"second\":2}");

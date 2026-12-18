@@ -40,6 +40,8 @@ final class ConverterEditorState {
           Map.entry(Formats.FMT_TOML, SyntaxConstants.SYNTAX_STYLE_INI),
           Map.entry(Formats.FMT_PROTO, SyntaxConstants.SYNTAX_STYLE_PROTO),
           Map.entry(Formats.FMT_PROPERTIES, SyntaxConstants.SYNTAX_STYLE_PROPERTIES_FILE),
+          Map.entry(Formats.FMT_BUILDER, SyntaxConstants.SYNTAX_STYLE_JAVA),
+          Map.entry(Formats.FMT_SCHEMA_POJO, SyntaxConstants.SYNTAX_STYLE_JAVA),
           Map.entry(Formats.FMT_JAVA, SyntaxConstants.SYNTAX_STYLE_JAVA),
           Map.entry(Formats.FMT_KOTLIN, SyntaxConstants.SYNTAX_STYLE_KOTLIN),
           Map.entry(Formats.FMT_SCHEMA, SyntaxConstants.SYNTAX_STYLE_JSON),

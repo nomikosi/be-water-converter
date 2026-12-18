@@ -101,18 +101,114 @@ public final class ProtoPayloadDecoder {
           ProtoPayloadText.Encoding encoding) throws Exception {
         boolean typed = schemaText != null && !schemaText.isBlank() && messageType != null && !messageType.isBlank();
         byte[] bytes = typed && "".equals(payloadText) ? new byte[0] : ProtoPayloadText.bytes(payloadText, encoding);
-        JsonNode decoded;
-        if (!typed) {
-            decoded = raw(new Wire(bytes, 0, bytes.length), 0, -1);
-        } else {
-            ProtoSchema schema = schema(schemaText, imports);
-            ProtoSchema.Message message = schema.messages().get(messageType);
-            if (message == null)
-                throw new IllegalArgumentException("The schema declares no message " + messageType
-                      + ". It declares " + String.join(", ", schema.messageNames()) + ".");
-            decoded = typed(new Wire(bytes, 0, bytes.length), message, schema, 0, -1);
+        List<byte[]> messages = frames(bytes);
+        if (messages.size() == 1)
+            return LenientJson.COMPACT.writeValueAsString(decodeMessage(messages.getFirst(), typed, schemaText, messageType, imports));
+        var stream = NODES.arrayNode();
+        for (byte[] frame : messages) stream.add(decodeMessage(frame, typed, schemaText, messageType, imports));
+        return LenientJson.COMPACT.writeValueAsString(stream);
+    }
+
+    private JsonNode decodeMessage(byte[] bytes, boolean typed, String schemaText, String messageType,
+          Map<String, String> imports) {
+        if (!typed) return raw(new Wire(bytes, 0, bytes.length), 0, -1);
+        return decodeTyped(bytes, schema(schemaText, imports), messageType);
+    }
+
+    JsonNode decodeTyped(byte[] bytes, ProtoSchema schema, String messageType) {
+        ProtoSchema.Message message = schema.messages().get(messageType);
+        if (message == null)
+            throw new IllegalArgumentException("The schema declares no message " + messageType
+                  + ". It declares " + String.join(", ", schema.messageNames()) + ".");
+        return typed(new Wire(bytes, 0, bytes.length), message, schema, 0, -1);
+    }
+
+    // Neither 00 nor 01 is a legal initial protobuf tag. gRPC lengths are big-endian.
+    static List<byte[]> frames(byte[] bytes) {
+        if (bytes.length < 5 || (bytes[0] != 0 && bytes[0] != 1)) return List.of(bytes);
+        ByteBuffer input = ByteBuffer.wrap(bytes);
+        List<byte[]> frames = new ArrayList<>();
+        int gzipBudget = 16 * 1024 * 1024;
+        while (input.hasRemaining()) {
+            if (frames.size() >= 10000) throw new MalformedPayload("More than 10,000 gRPC frames.");
+            if (input.remaining() < 5) throw new MalformedPayload("Truncated gRPC frame header.");
+            int flag = input.get(), length = input.getInt();
+            if (length < 0 || length > input.remaining())
+                throw new MalformedPayload("Invalid gRPC frame length " + Integer.toUnsignedString(length)
+                      + " with " + input.remaining() + " bytes remaining.");
+            if (flag == 0) {
+                frames.add(java.util.Arrays.copyOfRange(bytes, input.position(), input.position() + length));
+            } else if (flag == 1) {
+                try (var gzip = new java.util.zip.GZIPInputStream(
+                      new java.io.ByteArrayInputStream(bytes, input.position(), length))) {
+                    byte[] data = gzip.readNBytes(gzipBudget + 1);
+                    gzipBudget -= data.length;
+                    if (gzipBudget < 0) throw new MalformedPayload("Compressed gRPC data exceeds 16 MiB after inflation.");
+                    frames.add(data);
+                } catch (java.io.IOException badFrame) {
+                    throw new MalformedPayload("Invalid compressed gRPC frame. Only gzip compression is supported.");
+                }
+            } else throw new MalformedPayload("Invalid gRPC compression flag.");
+            input.position(input.position() + length);
         }
-        return LenientJson.COMPACT.writeValueAsString(decoded);
+        return frames;
+    }
+
+    /** Only suggest a unique best match. Wire data carries no message name. */
+    public List<String> suggest(String input, ConversionOptions options) {
+        byte[] bytes = frames(ProtoPayloadText.bytes(input, options.protoInputEncoding())).getFirst();
+        if (bytes.length == 0) return List.of();
+        ProtoSchema model = schema(options.protoSchema(), options.protoImports());
+        Wire wire = new Wire(bytes, 0, bytes.length);
+        Map<Integer, Integer> tags = new HashMap<>();
+        while (!wire.atEnd()) {
+            Tag tag = tag(wire);
+            tags.merge(tag.number(), 1 << tag.wireType(), (a, b) -> a | b);
+            switch (tag.wireType()) {
+                case VARINT -> wire.varint();
+                case I64 -> wire.fixed64();
+                case I32 -> wire.fixed32();
+                case LEN -> { int length = wire.length(); wire.pos += length; }
+                case SGROUP -> skipGroup(wire, 1, tag.number());
+                default -> throw malformed(tag.origin(), "ends an unopened group");
+            }
+        }
+        int best = 0;
+        List<String> matches = new ArrayList<>();
+        for (String name : model.messageNames()) {
+            var message = model.messages().get(name);
+            int score = 0;
+            for (var field : message.fields().values()) {
+                int seen = tags.getOrDefault(field.number(), 0);
+                int expected = switch (field.kind()) {
+                    case SCALAR -> wireTypeOf(field.type());
+                    case ENUM -> VARINT;
+                    case GROUP -> SGROUP;
+                    default -> LEN;
+                };
+                boolean packed = field.repeated() && (field.kind() == ProtoSchema.Kind.SCALAR
+                      || field.kind() == ProtoSchema.Kind.ENUM);
+                int allowed = (1 << expected) | (packed ? 1 << LEN : 0);
+                if ((seen & ~allowed) != 0 || seen == 0 && field.required()) {
+                    score = -1;
+                    break;
+                }
+                if (seen != 0) score++;
+            }
+            if (score <= 0 || score < best) continue;
+            if (score > best) { matches.clear(); best = score; }
+            matches.add(name);
+        }
+        if (matches.size() <= 32 && bytes.length <= 1_048_576)
+            matches.removeIf(name -> {
+                try {
+                    typed(new Wire(bytes, 0, bytes.length), model.messages().get(name), model, 0, -1);
+                    return false;
+                } catch (IllegalArgumentException incompatible) {
+                    return true;
+                }
+            });
+        return matches;
     }
 
     /** The schema for this text and these imports, read once while they stay the same. */

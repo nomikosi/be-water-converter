@@ -239,7 +239,8 @@ final class ConverterFileOps {
         // Autosave is off by default and does not fire when focus moves to the
         // tool window, so reading the disk copy loaded a silently stale document.
         // The context-menu path already prefers the editor for the same reason.
-        String unsaved = unsavedEditorText(file);
+        boolean binary = Formats.FMT_PROTO_PAYLOAD.equals(Formats.inputForFileName(file.getName()));
+        String unsaved = binary ? null : unsavedEditorText(file);
         long size = unsaved != null ? unsaved.length() : file.length();
         if (size > LARGE_FILE_WARNING_BYTES && !ConverterDialogs.confirm(project, parent, "Large File",
               String.format("%s is %,d MB. Loading large files may be slow. Continue?",
@@ -260,6 +261,8 @@ final class ConverterFileOps {
         // Read off the EDT so a large or slow-network file cannot freeze the IDE.
         runOffEdt(() -> {
             try {
+                if (binary) return new Loaded(java.util.HexFormat.of().formatHex(Files.readAllBytes(file.toPath())),
+                      " (binary payload as hex)");
                 // By its byte-order mark first, then by the charset the IDE has
                 // for the file — File Encodings, .editorconfig — as the context
                 // menu reads it: read as UTF-8 with a Latin-1 fallback, a UTF-16
