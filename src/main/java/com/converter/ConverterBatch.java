@@ -38,6 +38,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Converts several files selected in the Project view at once, each result
@@ -50,10 +53,10 @@ final class ConverterBatch {
     private ConverterBatch() {}
 
     /** A converted file, ready to write. */
-    private record Result(VirtualFile source, String outputName, String text) {}
+    record Result(VirtualFile source, String outputName, String text) {}
 
     /** A file left alone, and why. */
-    private record Note(String name, String reason) {}
+    record Note(String name, String reason) {}
 
     static void run(Project project, List<VirtualFile> files, String target) {
         ProgressManager.getInstance().run(new Task.Backgroundable(project,
@@ -102,13 +105,23 @@ final class ConverterBatch {
                               convert(pipeline, name, texts.get(i), step.source().format(), target)));
                     } catch (com.intellij.openapi.progress.ProcessCanceledException cancelled) {
                         throw cancelled;
+                    } catch (CancellationException cancelled) {
+                        throw cancelled;
                     } catch (Exception failure) {
                         failed.add(new Note(name, ConverterNotifications.describe(failure)));
                     }
                 }
-                ApplicationManager.getApplication().invokeLater(
-                      () -> write(project, target, results, skipped, failed), project.getDisposed());
+                scheduleWrite(indicator::isCanceled,
+                      task -> ApplicationManager.getApplication().invokeLater(task, project.getDisposed()),
+                      () -> write(project, target, results, skipped, failed, indicator::isCanceled));
             }
+        });
+    }
+
+    // Cancellation may arrive during the last render or while the EDT is busy.
+    static void scheduleWrite(BooleanSupplier cancelled, Consumer<Runnable> enqueue, Runnable write) {
+        if (!cancelled.getAsBoolean()) enqueue.accept(() -> {
+            if (!cancelled.getAsBoolean()) write.run();
         });
     }
 
@@ -132,7 +145,7 @@ final class ConverterBatch {
     }
 
     private static void write(Project project, String target, List<Result> results, List<Note> skipped,
-          List<Note> failed) {
+          List<Note> failed, BooleanSupplier cancelled) {
         List<Result> writing = new ArrayList<>();
         List<String> replacing = new ArrayList<>();
         FileDocumentManager documents = FileDocumentManager.getInstance();
@@ -169,27 +182,47 @@ final class ConverterBatch {
 
         String separator = newFileLineSeparator(project);
         List<String> written = new ArrayList<>();
-        try {
-            WriteCommandAction.writeCommandAction(project).withName("Convert to " + target).run(() -> {
-                for (Result result : writing) {
-                    VirtualFile directory = result.source().getParent();
-                    VirtualFile existing = directory.findChild(result.outputName());
-                    // Encoded as Save encodes: a file replaced keeps its line breaks
-                    // and, for CSV and source files, its encoding.
-                    TextEncoder.Encoded encoded = TextEncoder.forSave(result.text(), target,
-                          existing == null ? null : head(existing), existing == null ? null : existing.getCharset(),
-                          separator);
-                    VirtualFile out = existing != null ? existing
-                          : directory.createChildData(ConverterBatch.class, result.outputName());
-                    out.setBinaryContent(encoded.bytes());
-                    written.add(result.outputName());
-                }
-            });
-        } catch (IOException | RuntimeException failure) {
-            failed.add(new Note(written.size() < writing.size() ? writing.get(written.size()).outputName() : "",
-                  "could not be written: " + ConverterNotifications.describe(failure)));
+        List<Note> warnings = new ArrayList<>();
+        if (cancelled.getAsBoolean()) return;
+        WriteCommandAction.writeCommandAction(project).withName("Convert to " + target).run(() ->
+              writeAll(writing, cancelled, result -> {
+                  VirtualFile directory = result.source().getParent();
+                  VirtualFile existing = directory.findChild(result.outputName());
+                  TextEncoder.Encoded encoded = TextEncoder.forSave(result.text(), target,
+                        existing == null ? null : head(existing), existing == null ? null : existing.getCharset(),
+                        separator);
+                  VirtualFile out = existing != null ? existing
+                        : directory.createChildData(ConverterBatch.class, result.outputName());
+                  out.setBinaryContent(encoded.bytes());
+                  return encoded;
+              }, written, warnings, failed));
+        report(project, target, written, skipped, warnings, failed);
+    }
+
+    @FunctionalInterface
+    interface Writer {
+        TextEncoder.Encoded write(Result result) throws IOException;
+    }
+
+    static void writeAll(List<Result> results, BooleanSupplier cancelled, Writer writer,
+          List<String> written, List<Note> warnings, List<Note> failed) {
+        for (Result result : results) {
+            if (cancelled.getAsBoolean()) return;
+            try {
+                TextEncoder.Encoded encoded = writer.write(result);
+                written.add(result.outputName());
+                if (encoded.refused() != null)
+                    warnings.add(new Note(result.outputName(), "saved as UTF-8 because " + encoded.refused().name()
+                          + " cannot hold every character of the output"));
+            } catch (com.intellij.openapi.progress.ProcessCanceledException cancelledByIde) {
+                throw cancelledByIde;
+            } catch (CancellationException stopped) {
+                throw stopped;
+            } catch (IOException | RuntimeException failure) {
+                failed.add(new Note(result.outputName(), "could not be written: "
+                      + ConverterNotifications.describe(failure)));
+            }
         }
-        report(project, target, written, skipped, failed);
     }
 
     private static byte[] head(VirtualFile file) throws IOException {
@@ -205,19 +238,20 @@ final class ConverterBatch {
     }
 
     private static void report(Project project, String target, List<String> written, List<Note> skipped,
-          List<Note> failed) {
+          List<Note> warnings, List<Note> failed) {
         StringBuilder message = new StringBuilder();
         if (!written.isEmpty()) {
             message.append("Wrote ").append(String.join(", ", written.subList(0, Math.min(written.size(), SHOWN))));
             if (written.size() > SHOWN) message.append(" and ").append(written.size() - SHOWN).append(" more");
             message.append('.');
         }
+        appendNotes(message, "Encoding changed", warnings);
         appendNotes(message, "Skipped", skipped);
         appendNotes(message, "Failed", failed);
         String title = "Be Water: converted " + written.size() + (written.size() == 1 ? " file" : " files")
               + " to " + target;
         NotificationType type = !failed.isEmpty() && written.isEmpty() ? NotificationType.ERROR
-              : !failed.isEmpty() || !skipped.isEmpty() ? NotificationType.WARNING : NotificationType.INFORMATION;
+              : !failed.isEmpty() || !skipped.isEmpty() || !warnings.isEmpty() ? NotificationType.WARNING : NotificationType.INFORMATION;
         try {
             NotificationGroupManager.getInstance().getNotificationGroup(ConverterNotifications.GROUP_ID)
                   .createNotification(title, ConverterNotifications.html(message.toString()), type)

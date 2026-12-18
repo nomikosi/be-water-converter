@@ -82,7 +82,7 @@ public class ConversionPipeline {
             case FMT_PROTO -> proto.protoToJson(input);
             case FMT_PROPERTIES -> properties.propertiesToJson(input, inferTypes);
             case FMT_PROTO_PAYLOAD -> payload.decode(input, opts.protoSchema(), opts.protoMessage(),
-                  opts.protoImports());
+                  opts.protoImports(), opts.protoInputEncoding());
             default -> throw new UnsupportedOperationException("Unknown input: " + inFmt);
         };
         // One parse and one serialise however many options are on: applying them

@@ -32,6 +32,48 @@ class ProtoPayloadEncoderTest {
     private final ProtoPayloadDecoder decoder = new ProtoPayloadDecoder(new ProtoConverter());
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    @Test void numericMapAliasesCannotOverwriteValues() throws Exception {
+        String schema = "message M { map<int32,string> labels = 1; }";
+        for (String alias : java.util.List.of("01", "1.0", "1e0")) {
+            String json = "{\"labels\":{\"1\":\"first\",\"" + alias + "\":\"second\"}}";
+            assertThatThrownBy(() -> encoder.encode(json, schema, "M", Map.of(), false))
+                  .hasMessageContaining("$.labels").hasMessageContaining("duplicates").hasMessageContaining(alias);
+            String strings = schema.replace("int32", "string");
+            String hex = encoder.encode(json, strings, "M", Map.of(), false);
+            assertThat(JSON.readTree(decoder.decode(hex, strings, "M"))).isEqualTo(JSON.readTree(json));
+        }
+    }
+
+    @Test void proto2RequiresFieldsEvenInImportedMessagesAndGroups() throws Exception {
+        String schema = """
+              syntax = "proto2";
+              import "child.proto";
+              message M { required Child child = 1; required group Details = 2 { required bool ok = 3; } }
+              """;
+        var imports = Map.of("child.proto", "syntax = \"proto2\"; message Child { required int32 id = 1; }");
+        assertThatThrownBy(() -> encoder.encode("{}", schema, "M", imports, false))
+              .hasMessageContaining("$.child").hasMessageContaining("required");
+        assertThatThrownBy(() -> encoder.encode("{\"child\":{\"id\":null},\"details\":{\"ok\":true}}", schema, "M", imports, false))
+              .hasMessageContaining("$.child.id");
+        assertThatThrownBy(() -> encoder.encode("{\"child\":{\"id\":0}}", schema, "M", imports, false))
+              .hasMessageContaining("$.details");
+        String json = "{\"child\":{\"id\":0},\"details\":{\"ok\":false}}";
+        assertThat(encoder.encode(json, schema, "M", imports, false)).isEqualTo("0a02080013180014");
+    }
+
+    @Test void explicitEncodingOverridesHexDetection() throws Exception {
+        String schema = "syntax = \"proto3\"; message M { int32 id = 26; }";
+        String base64 = encoder.encode("{\"id\":1}", schema, "M", Map.of(), true);
+        assertThat(base64).isEqualTo("0AEB");
+        var opts = ConversionOptions.DEFAULTS.withProtoInputEncoding(ProtoPayloadText.Encoding.BASE64)
+              .withProtoSchema(schema, "M").withSortKeys(true);
+        assertThat(new ConversionPipeline().normalizeToJson(base64, Formats.FMT_PROTO_PAYLOAD, opts))
+              .isEqualTo("{\"id\":1}");
+        assertThatThrownBy(() -> ProtoPayloadText.bytes("CJYB", ProtoPayloadText.Encoding.HEX))
+              .hasMessageContaining("hex");
+        assertThatThrownBy(() -> decoder.decode("", "", "")).hasMessageContaining("empty");
+    }
+
     private static final String SCHEMA = """
           syntax = "proto3";
           package demo;

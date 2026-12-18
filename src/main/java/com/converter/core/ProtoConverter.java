@@ -45,7 +45,7 @@ public class ProtoConverter {
 
     /**
      * Matches a single proto field statement in a message body.
-     * Groups: (1) repeated/optional prefix  (2) type (dotted / generic)
+     * Groups: (1) repeated/optional/required prefix  (2) type (dotted / generic)
      *         (3) field name  (4) field number.
      */
     /**
@@ -59,7 +59,7 @@ public class ProtoConverter {
     private static final String FIELD_NUMBER = "0[xX][0-9a-fA-F]+|\\d+";
 
     private static final Pattern FIELD_PATTERN = Pattern.compile(
-        "(repeated\\s+|optional\\s+)?" +
+        "(repeated\\s+|optional\\s+|required\\s+)?" +
         "([\\w.]+(?:\\s*<[^>]+>)?)" +
         // A map type needs no space before the name: map<string,string>labels.
         "(?:\\s+|(?<=>)\\s*)(\\w+)" +
@@ -153,7 +153,7 @@ public class ProtoConverter {
      * group in lower case as protoc names it. Positions are within the
      * enclosing message's body.
      */
-    private record Group(Block block, boolean repeated, String fieldName, String number, int start, int end) {}
+    private record Group(Block block, boolean repeated, boolean required, String fieldName, String number, int start, int end) {}
 
     private static final class Scope {
         final Scope parent;
@@ -406,7 +406,7 @@ public class ProtoConverter {
         boolean message = messages.containsKey(type);
         return new ProtoSchema.Field(field.name(), field.jsonKey(), field.number(), field.repeated(),
               message ? ProtoSchema.Kind.MESSAGE : ProtoSchema.Kind.ENUM, type, null, null, field.oneof(),
-              !message && implicitIfEnum.getOrDefault(field, false));
+              !message && implicitIfEnum.getOrDefault(field, false), field.required());
     }
 
     /** The full name a type written in {@code scope} names: the scope's own, then each enclosing one's. */
@@ -476,7 +476,7 @@ public class ProtoConverter {
         for (Group group : msg.groups) {
             int number = (int) fieldNumber(msg.name, "group " + group.block().name, group.number());
             declared.put(msg.bodyOffset + group.start(), new ProtoSchema.Field(group.fieldName(), group.fieldName(),
-                  number, group.repeated(), ProtoSchema.Kind.GROUP, names.get(group.block()), null, null, null, false));
+                  number, group.repeated(), ProtoSchema.Kind.GROUP, names.get(group.block()), null, null, null, false, group.required()));
         }
         Map<Integer, ProtoSchema.Field> fields = new LinkedHashMap<>();
         for (ProtoSchema.Field field : declared.values()) fields.put(field.number(), field);
@@ -503,33 +503,33 @@ public class ProtoConverter {
             Matcher map = MAP_TYPE.matcher(type);
             ProtoSchema.Field field = map.matches()
                   ? new ProtoSchema.Field(name, jsonKey, number, true, ProtoSchema.Kind.MAP, type, map.group(1),
-                        typedField("value", "value", 2, false, map.group(2), scope, names, messageBlocks, null, false,
+                        typedField("value", "value", 2, false, map.group(2), scope, names, messageBlocks, null, false, false,
                               implicitIfEnum),
                         null, false)
                   : typedField(name, jsonKey, number, repeated, type, scope, names, messageBlocks, oneof,
-                        implicit && !repeated, implicitIfEnum);
+                        implicit && !repeated, label.equals("required"), implicitIfEnum);
             declared.put(bodyOffset + fm.start(), field);
         }
     }
 
     private static ProtoSchema.Field typedField(String name, String jsonKey, int number, boolean repeated,
           String type, Scope scope, java.util.IdentityHashMap<Block, String> names, Set<Block> messageBlocks,
-          String oneof, boolean implicitPresence, Map<ProtoSchema.Field, Boolean> implicitIfEnum) {
+          String oneof, boolean implicitPresence, boolean required, Map<ProtoSchema.Field, Boolean> implicitIfEnum) {
         if (SCALAR_TYPES.contains(type))
             return new ProtoSchema.Field(name, jsonKey, number, repeated, ProtoSchema.Kind.SCALAR, type, null, null,
-                  oneof, implicitPresence);
+                  oneof, implicitPresence, required);
         Object resolved = resolveModelType(scope, type);
         if (resolved instanceof Block block && names.containsKey(block)) {
             // A message field always has presence.
             boolean message = messageBlocks.contains(block);
             return new ProtoSchema.Field(name, jsonKey, number, repeated,
                   message ? ProtoSchema.Kind.MESSAGE : ProtoSchema.Kind.ENUM, names.get(block), null, null, oneof,
-                  implicitPresence && !message);
+                  implicitPresence && !message, required);
         }
         // From another file, a message or an enum: which cannot be told here, so
         // what the payload holds is shown, unless a file it imports declares it.
         ProtoSchema.Field unresolved = new ProtoSchema.Field(name, jsonKey, number, repeated,
-              ProtoSchema.Kind.UNRESOLVED, type, null, null, oneof, false);
+              ProtoSchema.Kind.UNRESOLVED, type, null, null, oneof, false, required);
         implicitIfEnum.put(unresolved, implicitPresence);
         return unresolved;
     }
@@ -641,7 +641,7 @@ public class ProtoConverter {
             if (depth != 0) break;       // unbalanced: validateBraces reports it
             Block block = new Block(m.group(2), body.substring(bodyStart, pos - 1), m.start(), pos,
                   offset + bodyStart);
-            groups.add(new Group(block, "repeated".equals(m.group(1)),
+            groups.add(new Group(block, "repeated".equals(m.group(1)), "required".equals(m.group(1)),
                   m.group(2).toLowerCase(Locale.ROOT), m.group(3), m.start(), pos));
             from = pos;
         }

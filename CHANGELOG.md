@@ -4,6 +4,22 @@ What changed in each release of Be Water Converter, newest first. The change not
 JetBrains Marketplace and in the IDE's plugin manager are built from this file, so the build
 fails until the version in `build.gradle` has a section here.
 
+## [1.7.1]
+
+- **Protobuf payloads** — Choose **Read as → Base64** when a Base64 payload looks like
+  hex, such as `0AEB`. Auto and Hex are also available. Swap and Compare remember how
+  the converter wrote the payload.
+- **Empty messages** — With a schema and message selected, you can decode a zero-byte
+  payload. The converter displays **0 bytes** for an empty result so you can save it
+  or swap it back into the input.
+- **Protobuf validation** — The writer now identifies missing proto2 required fields,
+  including those in nested messages and groups. It also rejects numeric map keys such
+  as `1` and `01` that would overwrite each other.
+- **Batch conversion** — Cancelling during the last conversion or while writes are queued
+  stops pending writes. If one file fails to save, the converter reports the failure and
+  continues with the remaining files. The summary also identifies files saved as UTF-8
+  because their previous encoding could not represent the output.
+
 ## [1.7.0]
 
 - **Java properties** — a new input and output format, Properties, for `application.properties`,

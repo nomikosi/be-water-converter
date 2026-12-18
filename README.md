@@ -308,8 +308,9 @@ Right-click a file in the Project view, or a selection in any editor:
   when its format is unknown or already the target, when its result would replace another
   selected file, or when two files would write the same result (`a.yaml` and `a.yml` to JSON,
   or any two files to Java, whose class is always `Root`). One notification lists what was
-  written, skipped and refused; a CSV result past the row warning is refused rather than
-  asked about file by file.
+  written, skipped and refused, including any files saved as UTF-8 because their previous
+  encoding could not represent the result. A failed write does not stop the remaining files.
+  A CSV result past the row warning is refused without a separate prompt for each file.
 
 The entries appear on files of the formats the plugin reads — by the IDE's file type or by
 extension, `.tsv`, `.properties`, SVG and XHTML included — on plain-text and unknown files
@@ -595,8 +596,11 @@ is not installed is skipped; CI has all but Dart.
 **Protobuf payload** reads a binary Protobuf message pasted as text: hex, however it is
 spaced, prefixed or separated (`08 96 01`, `089601`, `0x08 0x96 0x01`, `\x08\x96\x01`,
 `08:96:01`, or a C array of `0x08,` bytes), or base64, standard or URL-safe, padded or not.
-Text made only of hex digits is read as hex. The message is decoded to JSON, and from there
-to any output; **Format** does not apply to it and says to convert it instead.
+**Read as** defaults to **Auto**, which treats hex digits as hex. Select **Base64** for
+ambiguous text such as `0AEB`, or **Hex** to require hexadecimal input. Swap and Compare
+use the encoding that produced the output. With a schema and message selected, an empty
+editor represents a zero-byte message. A successful empty result shows **0 bytes** and
+can be saved or swapped back. **Format** does not apply to payloads.
 
 Without a schema it is decoded as `protoc --decode_raw` decodes it: keys are field numbers,
 varints are unsigned numbers, 64- and 32-bit values are hex since what they hold is unknown,
@@ -654,7 +658,8 @@ reads it: a field under its name or JSON name, 64-bit integers as numbers or str
 whole number written as a decimal (`1.0`) as the integer it is, enums by name, alias or
 number, bytes in standard or URL-safe base64, and the well-known types in their forms. The
 message is written as protobuf writes one: fields in number order, a field without presence
-left out when it holds its default, and repeated numbers packed. A key the message has no
+left out when it holds its default, and repeated numbers packed. The writer rejects missing
+proto2 required fields and numeric map keys that collide, such as `1` and `01`. A key the message has no
 field for, a value out of its type's range, and two members of one `oneof` are refused with
 the path to them (`$.items[2].units is 1.5, where an int64 is a whole number.`). The test
 suite has protobuf-java print random messages of random proto2, proto3 and editions schemas
@@ -984,7 +989,6 @@ the Marketplace page are in [docs/screenshots](docs/screenshots), at 2528×1584.
 
 - Persist conversion history across IDE restarts.
 - JSON Schema validation.
-- Batch conversion of multiple files.
 
 ## License
 

@@ -38,21 +38,35 @@ public final class ProtoPayloadText {
     private static final Pattern HEX_DIGITS = Pattern.compile("[0-9a-fA-F]+");
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/\\-_]+={0,2}");
 
+    public enum Encoding {
+        AUTO("Auto"), HEX("Hex"), BASE64("Base64");
+
+        private final String label;
+        Encoding(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
     public static byte[] bytes(String text) {
+        return bytes(text, Encoding.AUTO);
+    }
+
+    public static byte[] bytes(String text, Encoding encoding) {
         String compact = WHITESPACE.matcher(text == null ? "" : text).replaceAll("");
         if (compact.isEmpty())
             throw new IllegalArgumentException("The payload is empty. Paste it as hex, such as 08 96 01, "
                   + "or as base64, such as CJYB.");
         String digits = HEX_SEPARATOR.matcher(HEX_PREFIX.matcher(compact).replaceAll("")).replaceAll("");
-        if (!digits.isEmpty() && HEX_DIGITS.matcher(digits).matches()) {
+        if (encoding != Encoding.BASE64 && !digits.isEmpty() && HEX_DIGITS.matcher(digits).matches()) {
             if (digits.length() % 2 != 0)
                 throw new IllegalArgumentException(String.format(java.util.Locale.ROOT,
                       "The payload reads as hex but has an odd number of digits (%,d): a byte is two.",
                       digits.length()));
             return hex(digits);
         }
+        if (encoding == Encoding.HEX) throw new IllegalArgumentException("The payload is not valid hex.");
         byte[] decoded = base64(compact);
         if (decoded != null) return decoded;
+        if (encoding == Encoding.BASE64) throw new IllegalArgumentException("The payload is not valid base64.");
         throw new IllegalArgumentException("The payload is neither hex nor base64. Paste the bytes as hex, "
               + "such as 08 96 01 or 0x08 0x96 0x01, or as base64, such as CJYB.");
     }

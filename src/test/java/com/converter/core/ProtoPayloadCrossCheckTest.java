@@ -109,7 +109,6 @@ class ProtoPayloadCrossCheckTest {
                 if (random.nextInt(3) == 0) bytes.write(randomMessage(type, random, 0).toByteArray());
                 if (random.nextInt(3) == 0) writeDefaults(type, random, bytes);
                 byte[] wire = bytes.toByteArray();
-                if (wire.length == 0) continue;   // an empty payload is refused before decoding
                 String expected = JsonFormat.printer().preservingProtoFieldNames()
                       .print(DynamicMessage.parseFrom(type, wire));
                 String actual = decoder.decode(HEX.formatHex(wire), text, type.getFullName());

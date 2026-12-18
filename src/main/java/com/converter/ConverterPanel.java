@@ -99,6 +99,8 @@ public class ConverterPanel implements Disposable {
     private final JLabel            charCountLabel;
     private final JLabel            inputFormatLabel;
     private final JLabel            outputFormatLabel;
+    // The writer selection may change while a conversion is running or after it completes.
+    private ProtoPayloadText.Encoding outputEncoding = ProtoPayloadText.Encoding.AUTO;
     private final JComboBox<String> inputCombo;
     private final JComboBox<String> outputCombo;
     private final OptionsBar options;
@@ -562,11 +564,14 @@ public class ConverterPanel implements Disposable {
             previousKept = history.push(new ConversionHistory.Entry(
                   previous.input().format(), previous.output().format(),
                   previous.input().text(), previous.output().text(), java.time.LocalTime.now(),
-                  options.currentOptions()));
+                  FMT_PROTO_PAYLOAD.equals(previous.output().format())
+                        ? options.currentOptions().withProtoBase64(outputEncoding == ProtoPayloadText.Encoding.BASE64)
+                        : options.currentOptions()));
         }
         inputCombo.setSelectedItem(entry.inputFormat());
         outputCombo.setSelectedItem(entry.outputFormat());
         options.applyOptions(entry.options());
+        outputEncoding = writtenEncoding(entry.options());
         editors.apply(new ConverterEditorState.Snapshot(
               new ConverterEditorState.Document(entry.input(), entry.inputFormat()),
               new ConverterEditorState.Document(entry.output(), entry.outputFormat())));
@@ -664,19 +669,26 @@ public class ConverterPanel implements Disposable {
     }
 
     // ── Convert ───────────────────────────────────────────────────────────
+    private static ProtoPayloadText.Encoding writtenEncoding(ConversionOptions opts) {
+        return opts.protoBase64() ? ProtoPayloadText.Encoding.BASE64 : ProtoPayloadText.Encoding.HEX;
+    }
+
+    private static boolean emptyMessage(String text, String format, ConversionOptions opts) {
+        return text.isEmpty() && FMT_PROTO_PAYLOAD.equals(format) && opts.hasProtoMessage();
+    }
+
     private void doConvert() {
         if (!run.tryStart()) return;
 
         final String rawInput  = inputArea.getText();
-        if (rawInput.isBlank()) {
+        final String inFmt = (String) inputCombo.getSelectedItem();
+        final ConversionOptions opts = options.currentOptions();
+        if (rawInput.isBlank() && !emptyMessage(rawInput, inFmt, opts)) {
             run.finished();
             setStatus("Input is empty", false);
             return;
         }
-        final String inFmt     = (String) inputCombo.getSelectedItem();
         final String outFmt    = (String) outputCombo.getSelectedItem();
-        // Snapshot every option on the EDT: the worker must not read Swing state.
-        final ConversionOptions opts = options.currentOptions();
         final CsvConverter.CsvMode csvMode = opts.csvMode();
         final long rowWarningThreshold = options.rowWarningThreshold();
 
@@ -700,6 +712,7 @@ public class ConverterPanel implements Disposable {
                 }
             } else {
                 boolean huge = editors.replaceOutput(result, outFmt);
+                outputEncoding = writtenEncoding(opts);
                 // push() refuses entries over its size cap. Discarding
                 // the answer meant a large conversion simply was not
                 // in the history later, with nothing having said so \u2014
@@ -707,6 +720,7 @@ public class ConverterPanel implements Disposable {
                 boolean kept = history.push(new ConversionHistory.Entry(
                       inFmt, outFmt, rawInput, result, java.time.LocalTime.now(), opts));
                 setStatus("Converted " + inFmt + " \u2192 " + outFmt
+                      + (emptyMessage(result, outFmt, opts) ? " (0 bytes)" : "")
                       + (huge ? "  (syntax highlighting off for large output)" : "")
                       + (kept ? "" : "  (too large for the history)"), true);
             }
@@ -862,7 +876,10 @@ public class ConverterPanel implements Disposable {
 
     private void doSaveFile() {
         String output = outputArea.getText();
-        if (output.isEmpty()) { setStatus("Nothing to save", false); return; }
+        if (output.isEmpty() && !FMT_PROTO_PAYLOAD.equals(outputFormatLabel.getText())) {
+            setStatus("Nothing to save", false);
+            return;
+        }
         // The badge reflects the format of the text actually in the output area;
         // the combo may have been changed since the last conversion.
         fileOps.saveOutput(output, outputFormatLabel.getText());
@@ -878,7 +895,10 @@ public class ConverterPanel implements Disposable {
      */
     private void doOpenInEditor() {
         String output = outputArea.getText();
-        if (output.isEmpty()) { setStatus("Nothing to open", false); return; }
+        if (output.isEmpty() && !FMT_PROTO_PAYLOAD.equals(outputFormatLabel.getText())) {
+            setStatus("Nothing to open", false);
+            return;
+        }
         if (project == null) {
             setStatusWarn("Open in editor needs a project");
             return;
@@ -910,7 +930,9 @@ public class ConverterPanel implements Disposable {
     private void doCompare() {
         String inputText  = inputArea.getText();
         String outputText = outputArea.getText();
-        if (inputText.isBlank() || outputText.isBlank()) {
+        final ConversionOptions opts = options.currentOptions();
+        if ((inputText.isBlank() && !emptyMessage(inputText, inputFormatLabel.getText(), opts))
+              || (outputText.isBlank() && !emptyMessage(outputText, outputFormatLabel.getText(), opts))) {
             setStatus("Both editors need content to compare", false);
             return;
         }
@@ -920,7 +942,7 @@ public class ConverterPanel implements Disposable {
             setStatusWarn(outFmt + " output cannot be parsed back for comparison");
             return;
         }
-        final ConversionOptions opts = options.currentOptions();
+        final ConversionOptions outputOpts = opts.withFilterPath("").withProtoInputEncoding(outputEncoding);
         setStatus("Comparing…", true);
         // Canonicalising is three parse/serialise passes per side — over a
         // second on a 10 MB document — so it must not run on the EDT.
@@ -930,7 +952,7 @@ public class ConverterPanel implements Disposable {
                 // pointer to it would throw "Path matched nothing".
                 return new String[]{
                       pipeline.canonicalJson(inputText, inFmt, opts),
-                      pipeline.canonicalJson(outputText, outFmt, opts.withFilterPath("")),
+                      pipeline.canonicalJson(outputText, outFmt, outputOpts),
                 };
             } catch (Exception ex) {
                 throw new java.util.concurrent.CompletionException(ex);
@@ -987,6 +1009,8 @@ public class ConverterPanel implements Disposable {
             return;
         }
 
+        if (FMT_PROTO_PAYLOAD.equals(newInputFmt)) options.readPayloadAs(outputEncoding);
+        if (FMT_PROTO_PAYLOAD.equals(newOutputFmt)) outputEncoding = options.currentOptions().protoInputEncoding();
         editors.apply(editors.snapshot().swapped());
         inputCombo.setSelectedItem(newInputFmt);
         outputCombo.setSelectedItem(newOutputFmt);
@@ -1034,6 +1058,7 @@ public class ConverterPanel implements Disposable {
         inputCombo.setSelectedItem(FMT_JSON);
         outputCombo.setSelectedItem(FMT_XML);
         options.clearFilter();
+        options.readPayloadAs(ProtoPayloadText.Encoding.AUTO);
         setStatus("Cleared", true);
     }
 

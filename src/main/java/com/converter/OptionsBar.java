@@ -20,6 +20,7 @@ import com.converter.core.ConversionOptions;
 import com.converter.core.CsvConverter;
 import com.converter.core.FormatDetector;
 import com.converter.core.Formats;
+import com.converter.core.ProtoPayloadText.Encoding;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.WrapLayout;
@@ -64,6 +65,8 @@ final class OptionsBar {
     /** How a payload is written: hex, or base64. */
     private final JComboBox<String> payloadEncodingCombo;
     private final JPanel payloadOutputOptions;
+    private final JComboBox<Encoding> payloadInputCombo;
+    private final JPanel payloadInputOptions;
     /** The .proto text a payload is decoded against; empty until one is chosen. */
     private String protoSchema = "";
     /** The files the schema imports, by import path, read when it was chosen. */
@@ -154,6 +157,10 @@ final class OptionsBar {
               + "(raw) decodes field numbers and wire types, as protoc --decode_raw does.</html>");
         messageCombo.getAccessibleContext().setAccessibleName("Payload message type");
         payloadOptions = group("Schema:", schemaLabel, chooseSchema, ConverterWidgets.toolbarLabel("Message:"), messageCombo);
+        payloadInputCombo = ConverterWidgets.combo(Encoding.values());
+        payloadInputCombo.setToolTipText("Auto treats hex digits as hex. Select Base64 for ambiguous payloads.");
+        payloadInputCombo.getAccessibleContext().setAccessibleName("Payload input encoding");
+        payloadInputOptions = group("Read as:", payloadInputCombo);
         payloadEncodingCombo = ConverterWidgets.combo(new String[]{"hex", "base64"});
         payloadEncodingCombo.setToolTipText("How the payload is written: as hex, or in base64");
         payloadEncodingCombo.getAccessibleContext().setAccessibleName("Payload encoding");
@@ -172,6 +179,7 @@ final class OptionsBar {
         bar.add(csvOptions);
         bar.add(javaOptions);
         bar.add(payloadOptions);
+        bar.add(payloadInputOptions);
         bar.add(payloadOutputOptions);
     }
 
@@ -269,6 +277,7 @@ final class OptionsBar {
         // The schema is what a payload is read with and written against alike.
         payloadOptions.setVisible(Formats.FMT_PROTO_PAYLOAD.equals(inputFormat)
               || Formats.FMT_PROTO_PAYLOAD.equals(outputFormat));
+        payloadInputOptions.setVisible(Formats.FMT_PROTO_PAYLOAD.equals(inputFormat));
         payloadOutputOptions.setVisible(Formats.FMT_PROTO_PAYLOAD.equals(outputFormat));
         // Lombok is a Java-only concept; offering it for Kotlin output would be
         // a toggle that silently does nothing.
@@ -292,7 +301,11 @@ final class OptionsBar {
               protoSchema,
               selectedMessage(),
               protoImports,
-              base64());
+              base64(), (Encoding) payloadInputCombo.getSelectedItem());
+    }
+
+    void readPayloadAs(Encoding encoding) {
+        payloadInputCombo.setSelectedItem(encoding);
     }
 
     private boolean base64() {
@@ -357,6 +370,7 @@ final class OptionsBar {
             inferTypesCheck.setSelected(options.inferTypes());
             sortKeysCheck.setSelected(options.sortKeys());
             payloadEncodingCombo.setSelectedItem(options.protoBase64() ? "base64" : "hex");
+            readPayloadAs(options.protoInputEncoding());
             filterField.setText(options.filterPath());
             restoreProtoSchema(options.protoSchema(), options.protoMessage(), options.protoImports());
             // setSelected fires no ActionListener either: remember the restored

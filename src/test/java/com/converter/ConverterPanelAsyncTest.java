@@ -292,6 +292,65 @@ class ConverterPanelAsyncTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void swappedPayloadUsesActualEncodingAndAcceptsZeroBytes(int id) throws Exception {
+        String schema = "syntax = \"proto3\"; message M { int32 id = 26; }";
+        onEdt(() -> {
+            panel.loadContent("{\"id\":" + id + "}", "JSON");
+            applyOptions(ConversionOptions.DEFAULTS.withProtoSchema(schema, "M").withProtoBase64(true));
+            field(panel, "outputCombo", JComboBox.class).setSelectedItem("Protobuf payload");
+            panel.convert();
+        });
+        tasks.completeNext();
+        onEdt(() -> {
+            assertThat(output().getText()).isEqualTo(id == 0 ? "" : "0AEB");
+            if (id == 0) assertThat(status()).contains("0 bytes");
+            OptionsBar options = field(panel, "options", OptionsBar.class);
+            field(options, "payloadEncodingCombo", JComboBox.class).setSelectedItem("hex");
+            call(panel, "doSwap");
+            assertThat(options.currentOptions().protoInputEncoding()).isEqualTo(ProtoPayloadText.Encoding.BASE64);
+            panel.convert();
+        });
+        tasks.completeNext();
+        onEdt(() -> {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            assertThat(json.readTree(output().getText())).isEqualTo(json.readTree(id == 0 ? "{}" : "{\"id\":1}"));
+            assertThat(history().entries().getFirst().options().protoInputEncoding())
+                  .isEqualTo(ProtoPayloadText.Encoding.BASE64);
+        });
+    }
+
+    @Test void compareReadsTheEncodingUsedForOutputEvenAfterTheWriterChanges() throws Exception {
+        var compared = new java.util.ArrayList<String>();
+        createPanel(new ConversionPipeline() {
+            @Override public String canonicalJson(String input, String fmt, ConversionOptions opts) throws Exception {
+                String result = super.canonicalJson(input, fmt, opts);
+                compared.add(result);
+                return result;
+            }
+        });
+        onEdt(() -> {
+            applyOptions(ConversionOptions.DEFAULTS.withProtoSchema("message M { int32 a = 26; }", "M")
+                  .withProtoBase64(true));
+            startConversion("Protobuf payload");
+        });
+        tasks.completeNext();
+        onEdt(() -> {
+            OptionsBar options = field(panel, "options", OptionsBar.class);
+            field(options, "payloadEncodingCombo", JComboBox.class).setSelectedItem("hex");
+            call(panel, "doCompare");
+        });
+        tasks.worker.runNext();
+        assertThat(compared).hasSize(2);
+        assertThat(compared.getFirst()).isEqualTo(compared.getLast());
+        // Discard the result before delivery so the test does not open a diff window.
+        onEdt(() -> {
+            input().append(" ");
+            tasks.ui.runNext();
+        });
+    }
+
     @Test void aMalformedPayloadIsReportedWithTheByteItBreaksAt() throws Exception {
         onEdt(() -> {
             panel.loadContent("08 96", "Protobuf payload");

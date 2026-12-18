@@ -129,6 +129,10 @@ public final class ProtoPayloadEncoder {
             }
             set.put(field.number(), value);
         }
+        for (ProtoSchema.Field field : type.fields().values()) {
+            if (field.required() && !set.containsKey(field.number()))
+                throw refused(path + "." + field.name(), "is a missing required field");
+        }
         for (Map.Entry<Integer, JsonNode> entry : set.entrySet()) {
             ProtoSchema.Field field = type.fields().get(entry.getKey());
             field(entry.getValue(), field, schema, out, path + "." + keys.get(entry.getKey()), depth);
@@ -156,12 +160,19 @@ public final class ProtoPayloadEncoder {
             if (!json.isObject()) throw refused(path, "is " + kind(json) + ", where a map takes an object");
             ProtoSchema.Field key = new ProtoSchema.Field("key", "key", 1, false, ProtoSchema.Kind.SCALAR, field.mapKey(),
                   null, null, null, false);
+            // Numeric spellings such as 1, 01 and 1e0 can name the same wire key.
+            Map<java.nio.ByteBuffer, String> numericKeys = new java.util.HashMap<>();
             for (Map.Entry<String, JsonNode> entry : json.properties()) {
                 String at = path + "[" + TypeScriptGenerator.stringLiteral(entry.getKey()) + "]";
                 if (entry.getValue().isNull() && !WellKnownTypes.VALUE.equals(field.mapValue().type()))
                     throw refused(at, "is null, which a map cannot hold");
                 Out pair = new Out();
                 single(mapKey(entry.getKey(), field.mapKey(), at), key, schema, pair, at, depth, true);
+                if (!field.mapKey().equals("string") && !field.mapKey().equals("bool")) {
+                    String prior = numericKeys.put(java.nio.ByteBuffer.wrap(pair.toByteArray()), entry.getKey());
+                    if (prior != null)
+                        throw refused(at, "duplicates the numeric map key " + TypeScriptGenerator.stringLiteral(prior));
+                }
                 single(entry.getValue(), field.mapValue(), schema, pair, at, depth, true);
                 out.tag(field.number(), LEN);
                 out.lengthDelimited(pair.toByteArray());

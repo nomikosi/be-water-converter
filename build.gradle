@@ -11,7 +11,7 @@ plugins {
 }
 
 group = 'com.converter'
-version = '1.7.0'
+version = '1.7.1'
 
 // Declared before anything else in the script: the IntelliJ Platform plugin
 // reads the toolchain while it configures tasks, and a value once read can
@@ -190,6 +190,8 @@ tasks.register('unitTest', Test) {
     // The descriptor test loads the plugin's classes, which extend platform types.
     exclude 'com/converter/ConverterPanel*Test.class'
     exclude 'com/converter/ConverterActionsTest.class'
+    // ConverterBatch loads IntelliJ's Task.Backgroundable.
+    exclude 'com/converter/ConverterBatchTest.class'
     exclude 'com/converter/FindBarTest.class'
     exclude 'com/converter/PluginDescriptorTest.class'
 

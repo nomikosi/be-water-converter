@@ -94,9 +94,15 @@ public final class ProtoPayloadDecoder {
      */
     public String decode(String payloadText, String schemaText, String messageType, Map<String, String> imports)
           throws Exception {
-        byte[] bytes = ProtoPayloadText.bytes(payloadText);
+        return decode(payloadText, schemaText, messageType, imports, ProtoPayloadText.Encoding.AUTO);
+    }
+
+    public String decode(String payloadText, String schemaText, String messageType, Map<String, String> imports,
+          ProtoPayloadText.Encoding encoding) throws Exception {
+        boolean typed = schemaText != null && !schemaText.isBlank() && messageType != null && !messageType.isBlank();
+        byte[] bytes = typed && "".equals(payloadText) ? new byte[0] : ProtoPayloadText.bytes(payloadText, encoding);
         JsonNode decoded;
-        if (schemaText == null || schemaText.isBlank() || messageType == null || messageType.isBlank()) {
+        if (!typed) {
             decoded = raw(new Wire(bytes, 0, bytes.length), 0, -1);
         } else {
             ProtoSchema schema = schema(schemaText, imports);

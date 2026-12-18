@@ -85,6 +85,7 @@ public record ProtoSchema(Map<String, Message> messages, Map<String, EnumType> e
      * @param mapValue         for a map, the value, as field 2 of the map entry
      * @param oneof            the oneof the field is a member of, or null: of a oneof's
      *                         members, only the one a payload sets last is kept
+     * @param required         whether proto2 requires the field on every instance of this message
      * @param implicitPresence a singular scalar or enum whose default value cannot be
      *                         told apart from no value: proto3's, unless marked
      *                         {@code optional} or in a oneof, and an editions field with
@@ -92,7 +93,12 @@ public record ProtoSchema(Map<String, Message> messages, Map<String, EnumType> e
      *                         default out.
      */
     public record Field(String name, String jsonKey, int number, boolean repeated, Kind kind, String type,
-                        String mapKey, Field mapValue, String oneof, boolean implicitPresence) {}
+                        String mapKey, Field mapValue, String oneof, boolean implicitPresence, boolean required) {
+        public Field(String name, String jsonKey, int number, boolean repeated, Kind kind, String type,
+              String mapKey, Field mapValue, String oneof, boolean implicitPresence) {
+            this(name, jsonKey, number, repeated, kind, type, mapKey, mapValue, oneof, implicitPresence, false);
+        }
+    }
 
     /**
      * @param names   by number; with {@code allow_alias}, the first name declared,
